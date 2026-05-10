@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <title>Overlay Anti-Bot (Twitch Chat Reader)</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@700;900&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/tmi.js/dist/tmi.min.js"></script>
+    <style>
+        body { 
+            margin: 0; padding: 0; overflow: hidden; 
+            /* FUNDO VERDE PARA REMOVER NO OBS (CHROMA KEY) */
+            background-color: #00FF00; 
+            font-family: 'Poppins', sans-serif; 
+            display: flex; justify-content: center; align-items: center; 
+            height: 100vh; width: 100vw; 
+        }
+
+        #setup-panel {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.95); z-index: 1000;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            color: white; font-family: Arial, sans-serif;
+        }
+
+        #setup-panel input {
+            padding: 12px; font-size: 1.2rem; border-radius: 8px; margin-bottom: 15px;
+            border: 2px solid #555; width: 350px; text-align: center;
+            background: #222; color: white;
+        }
+        
+        #setup-panel button {
+            padding: 12px 25px; font-size: 1.2rem; border-radius: 8px;
+            background: #9146FF; color: white; border: none; font-weight: bold; cursor: pointer;
+        }
+
+        #alert-container { 
+            display: none; 
+            text-align: center; 
+            background: rgba(0, 0, 0, 0.95); 
+            border: 6px solid #e74c3c; 
+            border-radius: 30px; 
+            padding: 40px; 
+            box-shadow: 0 0 80px rgba(231, 76, 60, 0.6); 
+            color: white; 
+            min-width: 700px; max-width: 90vw;
+            position: relative; 
+            animation: popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); 
+        }
+
+        @keyframes popIn { 0% { transform: scale(0); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+        @keyframes pulseBorder { 0% { border-color: #e74c3c; box-shadow: 0 0 40px #e74c3c; } 50% { border-color: #ff0000; box-shadow: 0 0 80px #ff0000; } 100% { border-color: #e74c3c; box-shadow: 0 0 40px #e74c3c; } }
+        
+        .alert-active { animation: pulseBorder 1s infinite !important; }
+        
+        h1 { font-size: 3.5rem; margin: 0; color: #e74c3c; text-transform: uppercase; letter-spacing: 3px; text-shadow: 3px 3px 0px #000; }
+        .user-name { font-size: 4rem; color: #fff; margin: 10px 0; text-shadow: 0 0 15px rgba(255,255,255,0.8); font-weight: 900; word-break: break-word; }
+        .math-problem { font-size: 6rem; color: #f1c40f; margin: 20px 0; background: rgba(255,255,255,0.1); border-radius: 15px; padding: 10px 40px; display: inline-block; border: 2px solid #555; white-space: nowrap; transition: font-size 0.3s ease; }
+        
+        .timer-bar-container { width: 100%; height: 30px; background: #333; border-radius: 15px; overflow: hidden; margin-top: 20px; border: 1px solid #555; }
+        .timer-bar { height: 100%; width: 100%; background: #e74c3c; transition: width 0.1s linear; }
+        
+        .status-msg { font-size: 1.8rem; color: #aaa; margin-top: 10px; }
+        .success-mode { border-color: #2ecc71 !important; box-shadow: 0 0 80px #2ecc71 !important; } 
+        .success-mode h1 { color: #2ecc71; text-shadow: 0 0 10px #2ecc71; }
+        .fail-mode { border-color: #555 !important; box-shadow: none !important; opacity: 0.5; }
+    </style>
+</head>
+<body>
+
+    <div id="setup-panel" style="display: none;">
+        <h2 style="font-size: 2.5rem; margin-bottom: 5px; color:#53fc18;">⚙️ Setup do OBS</h2>
+        <p style="margin-bottom: 25px; color:#ccc; font-size: 1.2rem;">Clique com o botão direito na fonte no OBS e vá em <b>"Interagir"</b>.</p>
+        
+        <input type="text" id="setup-channel" placeholder="Nome do Canal (ex: gaules)">
+        <input type="text" id="setup-bot" placeholder="Nome do seu Bot (ex: meubot)">
+        
+        <button id="setup-btn">Salvar e Conectar</button>
+    </div>
+
+    <div id="alert-container">
+        <h1 id="alert-title">⚠️ SISTEMA ANTI-BOT ⚠️</h1>
+        <div class="user-name" id="winner-name">...</div>
+        <div class="status-msg">Responda no chat:</div>
+        <div class="math-problem" id="math-display">...</div>
+        <div class="timer-bar-container"><div class="timer-bar" id="timer-bar"></div></div>
+        <div id="timer-text" style="font-size: 1.5rem; margin-top: 10px; font-weight: bold;">...</div>
+    </div>
+
+    <script>
+        const container = document.getElementById('alert-container');
+        const title = document.getElementById('alert-title');
+        const winnerNameEl = document.getElementById('winner-name');
+        const mathDisplay = document.getElementById('math-display');
+        const timerBar = document.getElementById('timer-bar');
+        const timerText = document.getElementById('timer-text');
+        const setupPanel = document.getElementById('setup-panel');
+        let countdownInterval = null;
+        let tmiClient = null;
+
+        
+        function init() {
+            const savedChannel = localStorage.getItem('obs_ab_channel');
+            const savedBot = localStorage.getItem('obs_ab_bot');
+
+            if (savedChannel && savedBot) {
+                setupPanel.style.display = 'none';
+                connectTwitch(savedChannel, savedBot);
+            } else {
+                setupPanel.style.display = 'flex';
+            }
+        }
+
+        document.getElementById('setup-btn').onclick = () => {
+            const channel = document.getElementById('setup-channel').value.trim();
+            const bot = document.getElementById('setup-bot').value.trim();
+            if (channel && bot) {
+                localStorage.setItem('obs_ab_channel', channel);
+                localStorage.setItem('obs_ab_bot', bot);
+                setupPanel.style.display = 'none';
+                connectTwitch(channel, bot);
+            }
+        };
+
+        
+        document.body.ondblclick = () => { setupPanel.style.display = 'flex'; };
+
+        function connectTwitch(channel, bot) {
+            if (tmiClient) tmiClient.disconnect();
+
+            tmiClient = new tmi.Client({ channels: [ channel ] });
+            tmiClient.connect().catch(console.error);
+
+            tmiClient.on('message', (channelName, tags, message, self) => {
+                // Só processa se a mensagem vier do Bot ou do Dono do Canal
+                const sender = tags.username.toLowerCase();
+                if (sender === bot.toLowerCase() || sender === channel.toLowerCase()) {
+                    parseBotMessage(message);
+                }
+            });
+        }
+
+        // --- LEITOR DE MENSAGENS (O CÉREBRO) ---
+        function parseBotMessage(msg) {
+            const lowerMsg = msg.toLowerCase();
+
+            // 1. INÍCIO DO DESAFIO (Se tiver a palavra CAPTCHA)
+            if (lowerMsg.includes('captcha')) {
+                // Tenta achar o nome: ex: @darcherman
+                let winner = "Sorteado";
+                const winnerMatch = msg.match(/@([\w_]+)/);
+                if (winnerMatch) winner = winnerMatch[1];
+
+                // Tenta achar o tempo: ex: 30s
+                let time = 30;
+                const timeMatch = lowerMsg.match(/(\d+)s/);
+                if (timeMatch) time = parseInt(timeMatch[1]);
+
+                // Tenta achar a conta matemática (pega o texto entre "quanto é" e "?")
+                let math = "???";
+                const mathMatch = lowerMsg.match(/(?:quanto[ \u00E9e]+)(.*?)(?:\?)/i);
+                if (mathMatch) {
+                    math = mathMatch[1].trim();
+                } else {
+                    // Fallback se o usuário mudou a frase "quanto é" lá nas opções
+                    const parts = msg.split('?')[0].split(',');
+                    if (parts.length > 1) math = parts[parts.length - 1].trim();
+                }
+
+                startAlert(winner, math, time);
+            }
+            
+            // 2. SUCESSO (Se tiver ✅ ou validado ou correta)
+            else if (msg.includes('✅') || lowerMsg.includes('validado') || lowerMsg.includes('correta')) {
+                successAlert();
+            }
+            
+            // 3. FALHA/TEMPO (Se tiver ⏳ ou acabou ou esgotado)
+            else if (msg.includes('⏳') || lowerMsg.includes('esgotado') || lowerMsg.includes('acabou')) {
+                timeoutAlert();
+            }
+        }
+
+        
+        function startAlert(winner, math, time) {
+            if (countdownInterval) clearInterval(countdownInterval);
+            container.style.display = 'block';
+            container.className = 'alert-active';
+            title.textContent = "⚠️ SISTEMA ANTI-BOT ⚠️";
+            title.style.color = "#e74c3c";
+            
+            winnerNameEl.textContent = winner;
+            mathDisplay.textContent = math;
+
+            const len = String(math).length;
+            if (len > 18) mathDisplay.style.fontSize = '2.5rem';
+            else if (len > 12) mathDisplay.style.fontSize = '4rem';
+            else mathDisplay.style.fontSize = '6rem';
+
+            let totalTime = parseInt(time) || 30;
+            let endTime = Date.now() + (totalTime * 1000);
+
+            timerBar.style.width = '100%'; timerBar.style.background = '#e74c3c'; timerText.textContent = totalTime + 's';
+
+            countdownInterval = setInterval(() => {
+                const now = Date.now();
+                const remaining = Math.max(0, Math.ceil((endTime - now) / 1000));
+                let pct = ((endTime - now) / (totalTime * 1000)) * 100;
+                
+                timerBar.style.width = Math.max(0, pct) + '%';
+                timerText.textContent = remaining + 's';
+
+                if (remaining <= 0) {
+                    clearInterval(countdownInterval);
+                    timerBar.style.width = '0%';
+                }
+            }, 50);
+        }
+
+        function successAlert() {
+            if(countdownInterval) clearInterval(countdownInterval);
+            container.className = 'success-mode'; title.textContent = "✅ VALIDADO!"; 
+            mathDisplay.style.fontSize = '6rem'; mathDisplay.textContent = "✔"; 
+            timerBar.style.width = "100%"; timerBar.style.background = "#2ecc71"; timerText.textContent = "OK!";
+            setTimeout(() => { container.style.display = 'none'; }, 4000);
+        }
+
+        function timeoutAlert() {
+            if(countdownInterval) clearInterval(countdownInterval);
+            container.className = 'fail-mode'; title.textContent = "❌ TEMPO ESGOTADO";
+            timerBar.style.width = '0%';
+            setTimeout(() => { container.style.display = 'none'; }, 3000);
+        }
+
+        // Inicia o sistema
+        init();
+    </script>
+</body>
+</html>

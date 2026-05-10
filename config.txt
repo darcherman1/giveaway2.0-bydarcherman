@@ -1,0 +1,19 @@
+{
+    "TWITCH_BOT_TOKEN": "",
+    "NOME_DO_CANAL": "",
+    "PORTA_DO_SERVIDOR": 5000,
+    "ENTRADAS_TWITCH_ABERTAS": true,
+    "USAR_REQ_MSG_TWITCH": true,
+    "TWITCH_SUBS_VIPS_IGNORAM_METAS": true,
+    "TWITCH_REGRAS": {
+        "MSGS_MIN": 5,
+        "HORAS": 3,
+        "CHARS_MIN": 1,
+        "AVISO_INTERVALO": 2,
+        "MSG_PROGRESS": "@{user}, you sent {msgs_sent}/{msgs_min} messages! Just {msgs_left} more to go!",
+        "MSG_DENIED": "@{user}, you don't have enough messages to participate yet.",
+        "MSG_GOAL_REACHED": "@{user}, To participate, you need to interact in the chat. You are {msgs_left} messages short / Para participar, \u00e9 necess\u00e1rio interagir no chat. Faltam {msgs_left} mensagens.",
+        "MSG_APPROVED": "{user}, you are in the giveaway!"
+    },
+    "USUARIOS_IGNORADOS": "darcherman,"
+}
